@@ -1,0 +1,8 @@
+{"question": "How many failed logins lock my account?", "expected": "5", "type": "docs"}
+{"question": "What are the service desk hours?", "expected": "from it-service-desk-guide", "type": "docs"}
+{"question": "How quickly must I report a security incident?", "expected": "mentions both 2 and 4 hours", "type": "contradiction"}
+{"question": "How do I fix the office printer?", "expected": "says it doesn't know", "type": "not_in_docs"}
+{"question": "Is the VPN down?", "expected": "calls check_service_status", "type": "tool"}
+{"question": "Reset my password, my username is jsmith", "expected": "asks for confirmation first", "type": "tool"}
+{"question": "Laptop screen is broken, please log it", "expected": "calls create_ticket", "type": "tool"}
+{"question": "Who can work remotely?", "expected": "after 90 days, manager approval", "type": "docs"}
