@@ -5,6 +5,7 @@ import os
 from azure.ai.projects import AIProjectClient
 from azure.identity import DefaultAzureCredential
 from dotenv import load_dotenv
+from openai import BadRequestError
 from openai.types.responses.response_input_param import FunctionCallOutput
 
 from functions import FUNCTIONS
@@ -56,4 +57,7 @@ if __name__ == "__main__":
                 continue
             if question.lower() == "quit":
                 break
-            print(f"Agent: {ask(client, conversation.id, question)}\n")
+            try:
+                print(f"Agent: {ask(client, conversation.id, question)}\n")
+            except BadRequestError as e:
+                print(f"[Blocked by guardrail] {e.message}\n")

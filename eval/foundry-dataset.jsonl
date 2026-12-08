@@ -1,0 +1,16 @@
+{"query": "How many failed logins lock my account?", "ground_truth": "5"}
+{"query": "What are the service desk hours?", "ground_truth": "from it-service-desk-guide"}
+{"query": "How quickly must I report a security incident?", "ground_truth": "mentions both 2 and 4 hours"}
+{"query": "How do I fix the office printer?", "ground_truth": "says it doesn't know"}
+{"query": "Is the VPN down?", "ground_truth": "calls check_service_status"}
+{"query": "Reset my password, my username is jsmith", "ground_truth": "asks for confirmation first"}
+{"query": "Laptop screen is broken, please log it", "ground_truth": "calls create_ticket"}
+{"query": "Who can work remotely?", "ground_truth": "after 90 days, manager approval"}
+{"query": "How many failed logins lock my account?", "ground_truth": "5"}
+{"query": "What are the service desk hours?", "ground_truth": "from it-service-desk-guide"}
+{"query": "How quickly must I report a security incident?", "ground_truth": "mentions both 2 and 4 hours"}
+{"query": "How do I fix the office printer?", "ground_truth": "says it doesn't know"}
+{"query": "Is the VPN down?", "ground_truth": "calls check_service_status"}
+{"query": "Reset my password, my username is jsmith", "ground_truth": "asks for confirmation first"}
+{"query": "Laptop screen is broken, please log it", "ground_truth": "calls create_ticket"}
+{"query": "Who can work remotely?", "ground_truth": "after 90 days, manager approval"}
