@@ -1,4 +1,4 @@
-# src/chat.py — terminal chat
+# src/chat.py — terminal chat with the helpdesk agent
 import os
 
 from azure.ai.projects import AIProjectClient
@@ -12,7 +12,9 @@ AGENT = {"agent_reference": {"name": os.environ["FOUNDRY_AGENT_NAME"], "type": "
 
 def ask(client, conversation_id, user_input):
     response = client.responses.create(
-        conversation=conversation_id, input=user_input, extra_body=AGENT
+        conversation=conversation_id,
+        input=[{"role": "user", "content": user_input}],
+        extra_body=AGENT,
     )
     return response.output_text
 
@@ -25,5 +27,10 @@ if __name__ == "__main__":
     ):
         conversation = client.conversations.create()
         print("Contoso IT Helpdesk (type 'quit' to exit)\n")
-        while (question := input("You: Who can work remotely?")).lower() != "quit":
+        while True:
+            question = input("You: ").strip()
+            if not question:
+                continue                      # ignore empty lines
+            if question.lower() == "quit":
+                break
             print(f"Agent: {ask(client, conversation.id, question)}\n")
