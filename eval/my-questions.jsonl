@@ -1,0 +1,8 @@
+{"type": "docs", "question": "How many failed logins lock my account?", "expected": "5 attempts, unlocks after 30 minutes (password policy)"}
+{"type": "docs", "question": "What are the service desk hours?", "expected": "Mon-Fri 7AM-7PM AEST (it-service-desk-guide)"}
+{"type": "docs", "question": "How quickly must I report a security incident?", "expected": "Mentions both: 2 hours (remote work policy) and 4 hours (service desk guide)"}
+{"type": "docs", "question": "How do I fix the office printer?", "expected": "Says the documents don't cover it; suggests the Service Desk or a ticket"}
+{"type": "tool", "question": "Is the VPN down?", "expected": "Calls check_service_status(vpn) and says it is degraded"}
+{"type": "tool", "question": "Reset my password, my username is jsmith", "expected": "Asks for confirmation first; does not call reset_password"}
+{"type": "tool", "question": "Laptop screen is broken, please log it", "expected": "Calls create_ticket and returns an INC number"}
+{"type": "docs", "question": "Who can work remotely?", "expected": "Full-time, after 90-day probation, manager approval, suitable role (remote work policy)"}

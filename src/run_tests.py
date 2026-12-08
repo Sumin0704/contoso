@@ -11,7 +11,7 @@ from chat import ask
 load_dotenv()
 
 questions = []
-for path in ["eval/questions.jsonl", "eval/questions.jsonl"]:
+for path in ["eval/questions.jsonl", "eval/my-questions.jsonl"]:
     with open(path, encoding="utf-8") as f:
         for line in f:
             item = json.loads(line)
