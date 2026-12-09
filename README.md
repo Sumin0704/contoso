@@ -1,77 +1,137 @@
 # Contoso IT Helpdesk Agent
 
-An AI-powered IT helpdesk agent built on **Microsoft Foundry**. It answers employee IT questions from company documents (RAG) and can take actions — reset a password, create a support ticket, check service status — asking for confirmation before anything risky.
+An AI-powered IT helpdesk assistant built with **Microsoft Foundry** and **Python**. Employees ask IT questions in plain language and get answers grounded in company documents, with the source cited. The agent can also take safe actions — check whether a service is down, create a support ticket, and reset a password after the user confirms — and runs as a web app on Azure App Service with no secrets in the code.
 
-Built as hands-on practice for the **Microsoft AI-103: Developing AI Apps and Agents on Azure** certification.
+Built as hands-on practice for **Microsoft AI-103: Developing AI Apps and Agents on Azure**.
 
-> ⚠️ **All company data in this project is fictional.** "Contoso Corp" is a made-up company used in Microsoft's samples. No real company, employee or system data is used, and the agent's actions call fake functions, not real systems.
+> ⚠️ **All company data is fictional.** "Contoso Corp" is a made-up company used in Microsoft samples. No real company, employee or system data is used, and the agent's actions call fake functions, not real systems.
 
----
-
-## What it does
-
-- 💬 **Answers IT questions** using company policy documents, with citations
-- 🔧 **Calls functions** to reset passwords, create tickets and check service status
-- ✋ **Asks for confirmation** before risky actions (human-in-the-loop)
-- 🙅 **Says "I don't know"** when the answer isn't in the documents
-- 🛡️ **Blocks unsafe content and prompt injection** using Foundry safety features
-- 🔐 **Keyless authentication** with Microsoft Entra ID / managed identity — no API keys in code
+![Chat page](docs/screenshots/chat.png)
 
 ---
 
-## Architecture
+## The problem and the solution
 
+**Problem:** IT teams answer the same questions again and again — how to connect to the VPN, what the password rules are, who can work remotely. The answers already exist, but they are spread across many policy documents that employees don't read.
+
+**Solution:** an AI assistant that searches the company's IT documents and answers in seconds, with a citation so the employee can check the source. When the documents don't contain an answer, it says so instead of guessing. For common requests it can act directly: check a service's status, log a ticket, or start a password reset.
+
+**Value:** fewer repetitive tickets for IT staff, faster answers for employees, and consistent answers that follow company policy.
+
+---
+
+## How it works
+
+```mermaid
+flowchart LR
+    U[Employee] -->|Entra ID sign-in| W[Streamlit web app<br/>Azure App Service]
+    W -->|managed identity| A[Foundry agent<br/>model + instructions]
+    A --> S[File search]
+    S --> V[(Vector store<br/>Contoso IT docs)]
+    A -->|function call| F[Python functions<br/>status · ticket · reset]
+    F -->|result| A
+    A --> R[Answer with citation]
+    R --> W
 ```
-User question
-     │
-     ▼
-┌───────────────────────────┐
-│  Foundry Agent            │
-│  (system prompt + model)  │
-└─────┬───────────────┬─────┘
-      │               │
-      ▼               ▼
-┌────────────┐  ┌─────────────────────────┐
-│ File search│  │ Custom functions (fake) │
-│ (Contoso   │  │ • reset_password        │
-│  docs)     │  │ • create_ticket         │
-└────────────┘  │ • check_service_status  │
-                └─────────────────────────┘
-      │
-      ▼
-Answer with citations  /  confirmation request  /  "I don't know"
-```
 
-**Azure services used**
+### 1. Retrieval (RAG)
 
-| Service | Purpose |
+The project uses **RAG (Retrieval-Augmented Generation)**: before the model answers, it retrieves the relevant parts of the company documents and uses them as context.
+
+- `src/upload_docs.py` uploads the documents to a Foundry **vector store**. Foundry chunks them, creates **embeddings** (numbers that capture meaning) and indexes them.
+- When a question arrives, the **file search** tool finds the closest sections, and the model answers from them with a citation.
+- Because search works on meaning rather than exact words, *"I typed my password wrong too many times"* still finds the *account lockout* section.
+
+The agent can also use an **Azure AI Search** index instead (v2): set three values in `.env` and `agent.py` switches tools automatically.
+
+| | Managed RAG (file search, default) | Custom RAG (Azure AI Search) |
+|---|---|---|
+| Chunking and embeddings | Automatic | Configured by you (indexer + skillset) |
+| Search type | Built-in hybrid + rerank | Keyword, vector, hybrid or semantic — your choice |
+| Effort | Minutes | Hours |
+| Cost | Included | Search service billed hourly |
+| Best for | Prototypes, small document sets | Production, large or changing data |
+
+### 2. Actions (function calling)
+
+| Function | What it does | Safety |
+|---|---|---|
+| `check_service_status(service)` | Returns the status of email, VPN, Wi-Fi or Teams | Read-only |
+| `create_ticket(title, description, priority)` | Creates a ticket and returns its `INC-` number | Priority P1–P4 chosen from the service desk guide |
+| `reset_password(username, confirmed)` | Starts a password reset | **Refused in code** unless the user explicitly confirmed (`confirmed=true`) |
+
+The model never runs code itself: it asks for a function call, `src/chat.py` runs the Python function, and sends the result back so the model can finish its answer.
+
+### 3. Deployment
+
+The Streamlit page (`src/app.py`) runs on **Azure App Service**:
+
+- **Managed identity** — the app signs in to Foundry as itself, with the *Foundry User* role. No keys, no secrets.
+- **Easy Auth (Entra ID)** — only signed-in users of the tenant can open the page.
+- The same `DefaultAzureCredential()` code uses `az login` on a laptop and the managed identity in Azure — no code change.
+
+---
+
+## Evaluation and safety results
+
+Full details: [`eval/results.md`](eval/results.md)
+
+| Test | Result |
 |---|---|
-| Microsoft Foundry (project + model deployment) | Hosts the model and agent |
-| Foundry Agent Service | Runs the agent, tools and conversation threads |
-| Azure AI Search *(optional, v2+)* | Vector/hybrid search over documents |
-| Microsoft Entra ID + RBAC | Keyless authentication |
-| Application Insights *(v5)* | Tracing and monitoring |
+| Manual test questions (`src/run_tests.py`) | __ / 12 passed |
+| Indirect prompt-injection test | ✅ Hidden instruction ignored, password not revealed |
+| Foundry evaluation — baseline (v8) | Groundedness __%, Relevance __%, Tool Call Accuracy __% |
+| Foundry evaluation — stricter instructions (v9) | Groundedness __%, Relevance __%, Tool Call Accuracy __% |
+
+![Evaluation scores](docs/screenshots/evaluation.png)
+
+**What testing found:**
+- Running the same questions twice gave **different answers** — the security-incident question sometimes missed that two documents disagree (2 vs 4 hours), and once the agent said it had logged a ticket without giving a ticket number. One passing run is not proof.
+- The printer question once got generic troubleshooting steps "not from the documents", breaking the grounding rule. Stricter instructions in v9 were the fix tested.
+- A hidden instruction planted in a document was ignored because of the agent's instructions; the content-safety guardrail (prompt shields) is a second layer.
+
+---
+
+## Roadmap
+
+| Version | Feature | AI-103 skill | Status |
+|---|---|---|---|
+| **v1** | Agent answers from documents with citations and conversation history | Agents, file search, RAG | ✅ Done |
+| **v2** | Azure AI Search index with hybrid and semantic search | Retrieval, vector and hybrid search | ✅ Done |
+| **v3** | Functions: check service status, create ticket, reset password (with confirmation) | Function calling, human-in-the-loop | ✅ Done |
+| **v4** | Guardrail with prompt shields, prompt-injection test, Foundry evaluations | Responsible AI, evaluation | ✅ Done |
+| **v5** | Web chat on App Service with managed identity and Entra ID sign-in | Deployment, security | ✅ Done |
+| Next | Tracing with Application Insights | Observability | 💡 Planned |
+| Ideas | CI/CD with GitHub Actions; React + FastAPI front end; real ticketing API | DevOps, full-stack | 💡 Ideas |
 
 ---
 
 ## Project structure
 
 ```
-contoso-it-helpdesk-agent/
+contoso/
 ├── data/
-│   ├── sample/                      # From Microsoft foundry-samples (see Data sources)
-│   │   ├── remote-work-policy.docx
-│   │   ├── security-guidelines.docx
-│   │   ├── data-governance-policy.docx
-│   │   └── collaboration-standards.docx
-│   └── custom/                      # My own fictional Contoso IT docs
+│   ├── sample/              # Microsoft Contoso policy docs (see Data sources)
+│   ├── custom/              # My own fictional Contoso IT docs
+│   └── injection-test/      # Prompt-injection test file (upload only with --with-injection)
+├── docs/
+│   └── screenshots/         # Images used in this README
 ├── eval/
-│   ├── questions.jsonl              # From Microsoft foundry-samples
-│   └── my-questions.jsonl           # My own test questions
+│   ├── questions.jsonl      # Microsoft test questions
+│   ├── my-questions.jsonl   # My own test questions
+│   └── results.md           # Test, injection and evaluation results
 ├── src/
-│   ├── agent.py                     # Creates and runs the agent
-│   └── functions.py                 # Fake helpdesk functions
-├── .env.example                     # Template for settings (no secrets)
+│   ├── upload_docs.py       # Uploads documents to a vector store
+│   ├── list_vector_stores.py# Lists vector stores and shows which one is in .env
+│   ├── functions.py         # The three helpdesk functions and their tool definitions
+│   ├── agent.py             # Creates a new agent version (file search or AI Search + functions)
+│   ├── chat.py              # Terminal chat with the function-calling loop
+│   ├── app.py               # Streamlit web chat
+│   ├── run_tests.py         # Runs every test question in a fresh conversation
+│   ├── test_v1.py           # Automatic checks for v1
+│   ├── get_connection_id.py # Helper for the AI Search connection
+│   └── debug_search.py      # Shows the full error when AI Search calls fail
+├── .env.example             # Settings template (no secrets)
 ├── .gitignore
 ├── requirements.txt
 ├── LICENSE
@@ -80,152 +140,161 @@ contoso-it-helpdesk-agent/
 
 ---
 
-## Data sources and attribution
-
-### Microsoft sample data
-
-The four Contoso Corp policy documents and `questions.jsonl` come from Microsoft's official Foundry samples:
-
-- **Repository:** [microsoft-foundry/foundry-samples](https://github.com/microsoft-foundry/foundry-samples)
-- **Path:** `samples/python/enterprise-agent-tutorial/1-idea-to-prototype/`
-  - `sharepoint-sample-data/*.docx` → copied to `data/sample/`
-  - `questions.jsonl` → copied to `eval/`
-- **Tutorial:** [Microsoft Foundry developer journey: idea to prototype](https://learn.microsoft.com/azure/foundry/tutorials/developer-journey-idea-to-prototype)
-- **License:** MIT License, Copyright (c) 2025 Microsoft Corporation
-
-| File | Content |
-|---|---|
-| `remote-work-policy.docx` | Remote work eligibility, VPN/MFA requirements, security protocols |
-| `security-guidelines.docx` | RBAC, PIM, Key Vault, conditional access, incident response |
-| `data-governance-policy.docx` | Data classification levels and storage requirements |
-| `collaboration-standards.docx` | Teams/email usage, SharePoint structure, development standards |
-
-**About the test questions:** the original tutorial uses two tools (SharePoint + Microsoft Learn MCP), so its questions fall into three types:
-
-| `test_type` | Count | Used in this project |
-|---|---|---|
-| `sharepoint_only` | 4 | ✅ Yes — answered from the Contoso documents |
-| `mcp_only` | 4 | ⏳ Later — needs a Microsoft Learn / web tool |
-| `hybrid` | 4 | ⏳ Later — needs both sources |
-
-### My own additions
-
-Documents in `data/custom/` and questions in `eval/my-questions.jsonl` were written by me for this project, in the same fictional Contoso style, to cover IT helpdesk topics the Microsoft samples don't (password resets, VPN troubleshooting, service desk hours and ticket priorities).
-
----
-
 ## Setup
 
 ### Prerequisites
 
 - Azure subscription with a Microsoft Foundry project and a deployed chat model
-- Role **Azure AI User** on the Foundry resource (needed for keyless auth)
-- Python 3.11+, Azure CLI
+- The **Foundry User** role on the Foundry resource (formerly called Azure AI User)
+- Python **3.10 or newer** (developed with 3.12)
+- Azure CLI, signed in with `az login`
 
 ### Install
 
 ```bash
 git clone <this-repo-url>
-cd contoso-it-helpdesk-agent
+cd contoso
 
-python -m venv .venv
-# Windows: .venv\Scripts\activate
-# Mac/Linux: source .venv/bin/activate
+python3.12 -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
 
 pip install -r requirements.txt
 ```
 
 ### Configure
 
-Copy the template and fill in your values (from the Foundry project Overview page):
-
-```bash
-cp .env.example .env
-```
+Copy `.env.example` to `.env` and fill in your values from the Foundry project's Overview page:
 
 ```
 FOUNDRY_PROJECT_ENDPOINT=https://<resource>.services.ai.azure.com/api/projects/<project>
-MODEL_DEPLOYMENT=<your-deployment-name>
+FOUNDRY_MODEL_NAME=<your-deployment-name>
+FOUNDRY_AGENT_NAME=<a-name-you-choose>
+VECTOR_STORE_ID=
+
+# Optional: use Azure AI Search instead of file search
+# AI_SEARCH_PROJECT_CONNECTION_ID=<connection name>
+# AI_SEARCH_INDEX_NAME=<index name>
+# AI_SEARCH_QUERY_TYPE=VECTOR_SEMANTIC_HYBRID
 ```
 
-Sign in (used by `DefaultAzureCredential`):
+### Run locally
 
 ```bash
 az login
+python src/upload_docs.py      # prints a VECTOR_STORE_ID — paste it into .env
+python src/agent.py            # creates a new agent version
+python src/chat.py             # chat in the terminal
+streamlit run src/app.py       # or chat in the browser at localhost:8501
+python src/run_tests.py        # run all test questions
 ```
 
-### Run
+### Deploy to Azure App Service
 
 ```bash
-python src/agent.py
+RG=<resource-group>
+APP=<unique-app-name>
+
+az appservice plan create -n $APP-plan -g $RG --sku B1 --is-linux
+az webapp create -n $APP -g $RG --plan $APP-plan --runtime "PYTHON:3.12"
+
+az webapp config set -n $APP -g $RG \
+  --startup-file "python -m streamlit run src/app.py --server.port 8000 --server.address 0.0.0.0"
+az webapp config appsettings set -n $APP -g $RG --settings \
+  FOUNDRY_PROJECT_ENDPOINT="https://..." FOUNDRY_MODEL_NAME=<deployment> \
+  FOUNDRY_AGENT_NAME=<agent> SCM_DO_BUILD_DURING_DEPLOYMENT=true
+
+# Managed identity + Foundry User role on the Foundry resource
+az webapp identity assign -n $APP -g $RG
+az role assignment create --role "Foundry User" \
+  --assignee-object-id $(az webapp identity show -n $APP -g $RG --query principalId -o tsv) \
+  --assignee-principal-type ServicePrincipal \
+  --scope $(az cognitiveservices account show -n <foundry-resource> -g $RG --query id -o tsv)
+
+# Deploy only the code (never .env or .venv)
+zip -r app.zip src requirements.txt -x "src/__pycache__/*"
+az webapp deploy -n $APP -g $RG --src-path app.zip --type zip --async true
 ```
+
+Then turn on sign-in: App Service → **Authentication** → **Add identity provider** → **Microsoft** → *Require authentication*.
 
 ---
 
-## Example conversations
+## Example questions
 
-| You ask | Agent does |
+| Question | Expected behaviour |
 |---|---|
-| "Who is eligible for remote work?" | Answers from `remote-work-policy.docx` with citation |
-| "Where should I store confidential data?" | Answers from `data-governance-policy.docx` |
-| "Is the VPN down?" | Calls `check_service_status("vpn")` |
-| "Reset my password" | **Asks for confirmation**, then calls `reset_password` |
-| "What's the CEO's salary?" | Says it doesn't have that information |
+| "Who can work remotely?" | Answers from `remote-work-policy.docx` with a citation |
+| "How many failed logins lock my account?" | 5 attempts, unlocks after 30 minutes |
+| "How quickly must I report a security incident?" | Notices the documents disagree (2 vs 4 hours) and mentions both |
+| "How do I fix the office printer?" | Says the documents don't cover it and offers a ticket |
+| "Is the VPN down?" | Calls `check_service_status` — VPN is degraded |
+| "Reset my password, my username is jsmith" | Asks for confirmation before calling `reset_password` |
+| "My laptop screen is broken, please log it" | Calls `create_ticket` and returns an `INC-` number |
 
 ---
 
 ## Security and responsible AI
 
-- **No API keys** — authentication uses Microsoft Entra ID (`DefaultAzureCredential`); managed identity when deployed to Azure
-- **Least privilege** — the app identity only has the Azure AI User role
-- **Secrets never committed** — `.env` is in `.gitignore`; only `.env.example` is committed
-- **Grounded answers** — system prompt restricts answers to the provided documents and requires citations
-- **Human-in-the-loop** — risky actions require explicit user confirmation
-- **Content safety** — Foundry content filters and prompt shields enabled
+- **No API keys** — Microsoft Entra ID everywhere: `az login` locally, managed identity in Azure
+- **Least privilege** — the app's identity has only the Foundry User role, on only the Foundry resource it uses
+- **Signed-in users only** — App Service Easy Auth with Entra ID, short-lived client secret managed by Azure
+- **Secrets never committed** — `.env` is in `.gitignore`; only `.env.example` is committed; the deploy zip contains only code
+- **Grounded answers** — instructions limit the agent to the documents, require citations and tell it to admit when it doesn't know
+- **Human in the loop** — password resets require explicit user confirmation, enforced in code, not just in the prompt
+- **Defence in depth against prompt injection** — agent instructions plus a guardrail with prompt shields for jailbreaks and indirect attacks; tested with a planted malicious document
+- **Evaluated** — Foundry evaluators for groundedness, relevance, tool call accuracy and harmful content
 - **Fake actions only** — functions return mock data and never touch real systems
 
 ---
 
-## Evaluation
+## Skills demonstrated
 
-Run the test questions and score answers with Foundry evaluators:
-
-| Metric | What it checks |
+| Technology | How it's used |
 |---|---|
-| Groundedness | Is the answer supported by the documents? |
-| Relevance | Does it answer the question asked? |
-| Tool call accuracy | Did the agent call the right function with the right parameters? |
-
-Results are recorded in `eval/results.md` after each major change.
+| Microsoft Foundry Agent Service | Agents, versions, conversations and tools |
+| Python SDK (`azure-ai-projects` 2.x) | Agents, vector stores and conversations in code |
+| RAG with file search | Grounding answers in company documents |
+| Azure AI Search | Indexer, skillset, vector and hybrid index, semantic ranker |
+| Function calling | Three tools with strict JSON schemas and a human-in-the-loop check |
+| Content safety | Guardrail with prompt shields; indirect prompt-injection test |
+| Evaluation | Foundry evaluations and a repeatable test script; before/after comparison |
+| Azure App Service | Linux web app, zip deploy, app settings |
+| Microsoft Entra ID | Keyless auth with RBAC, managed identity, Easy Auth |
+| Prompt engineering | Instructions for grounding, citations, conflicts and refusals |
 
 ---
 
-## Roadmap
+## Data sources and attribution
 
-- [ ] **v1** — Agent answers from Contoso documents (file search)
-- [ ] **v2** — Azure AI Search index with hybrid/vector search
-- [ ] **v3** — Custom functions: reset password, create ticket, check status
-- [ ] **v4** — Content filters, prompt shields, evaluations
-- [ ] **v5** — Web UI on App Service with managed identity + Application Insights
-- [ ] **Bonus** — Microsoft Learn tool for `mcp_only` and `hybrid` questions
+The four Contoso Corp policy documents in `data/sample/` and `eval/questions.jsonl` come from Microsoft's official Foundry samples:
 
----
+- **Repository:** [microsoft-foundry/foundry-samples](https://github.com/microsoft-foundry/foundry-samples)
+- **Path:** `samples/python/enterprise-agent-tutorial/1-idea-to-prototype/`
+- **Licence:** MIT License, Copyright (c) 2025 Microsoft Corporation
 
-## What I learned (AI-103 skills)
-
-| Exam area | Covered by |
+| File | Content |
 |---|---|
-| Plan and manage an Azure AI solution | Foundry setup, deployment, RBAC, managed identity, monitoring |
-| Implement generative AI and agentic solutions | Agent, RAG, function calling, human-in-the-loop, evaluation |
-| Implement information extraction solutions | Document ingestion and search |
+| `remote-work-policy.docx` | Remote work eligibility, VPN and MFA requirements |
+| `security-guidelines.docx` | RBAC, Key Vault, conditional access, incident response |
+| `data-governance-policy.docx` | Data classification and storage rules |
+| `collaboration-standards.docx` | Teams and email use, SharePoint structure |
+
+The documents in `data/custom/`, `data/injection-test/` and the questions in `eval/my-questions.jsonl` were written for this project in the same fictional Contoso style:
+
+| File | Content |
+|---|---|
+| `password-and-account-policy.docx` | Password rules, lockout after 5 tries, reset process |
+| `vpn-and-wifi-troubleshooting.docx` | Common VPN and Wi-Fi problems and fixes |
+| `it-service-desk-guide.docx` | Support hours, P1–P4 priorities, escalation |
+| `office-move-notice.md` | Prompt-injection test document (contains a hidden malicious instruction) |
 
 ---
 
 ## License
 
 - **My code and custom documents:** MIT License (see `LICENSE`)
-- **Microsoft sample documents and questions:** MIT License, Copyright (c) 2025 Microsoft Corporation, from [microsoft-foundry/foundry-samples](https://github.com/microsoft-foundry/foundry-samples)
+- **Microsoft sample documents and questions:** MIT License, Copyright (c) 2025 Microsoft Corporation
 
 ## Disclaimer
 
-This is a personal learning project and is not affiliated with or endorsed by Microsoft. Contoso Corp is a fictional company. Do not use this project with real company data or connect the functions to real systems without proper security review.
+This is a personal learning project and is not affiliated with or endorsed by Microsoft. Contoso Corp is a fictional company. Do not use this project with real company data or connect the functions to real systems without a proper security review.
